@@ -79,6 +79,39 @@ GroupState* GroupStateStore::set(const BulbId &id, const GroupState& state) {
   return storedState;
 }
 
+bool GroupStateStore::syncGroup0(const BulbId& memberId, const std::vector<uint8_t>& memberGroups) {
+  if (memberId.groupId == 0 || memberGroups.empty()) {
+    return false;
+  }
+
+  bool allOff = true;
+  bool anyOn = false;
+
+  for (uint8_t groupId : memberGroups) {
+    GroupState* member = get(memberId.deviceId, groupId, memberId.deviceType);
+    if (member != NULL && member->isSetState() && member->getState() == OFF) {
+      continue;
+    }
+    allOff = false;
+    if (member != NULL && member->isSetState() && member->getState() == ON) {
+      anyOn = true;
+    }
+  }
+
+  GroupState* group0State = get(memberId.deviceId, 0, memberId.deviceType);
+  if (group0State == NULL) {
+    return false;
+  }
+
+  if (allOff) {
+    return group0State->setState(OFF);
+  }
+  if (anyOn) {
+    return group0State->setState(ON);
+  }
+  return false;
+}
+
 GroupState* GroupStateStore::set(const uint16_t deviceId, const uint8_t groupId, const MiLightRemoteType deviceType, const GroupState& state) {
   BulbId bulbId(deviceId, groupId, deviceType);
   return set(bulbId, state);
@@ -113,25 +146,27 @@ bool GroupStateStore::flush() {
   ListNode<GroupCacheNode*>* curr = cache.getHead();
   bool anythingFlushed = false;
 
-  while (curr != NULL && curr->data->state.isDirty() && !anythingFlushed) {
-    persistence.set(curr->data->id, curr->data->state);
-    curr->data->state.clearDirty();
+  while (curr != NULL) {
+    if (curr->data->state.isDirty()) {
+      persistence.set(curr->data->id, curr->data->state);
+      curr->data->state.clearDirty();
 
 #ifdef STATE_DEBUG
-    BulbId bulbId = curr->data->id;
-    printf(
-      "Flushing dirty state for 0x%04X / %d / %s\n",
-      bulbId.deviceId,
-      bulbId.groupId,
-      MiLightRemoteConfig::fromType(bulbId.deviceType)->name.c_str()
-    );
+      BulbId bulbId = curr->data->id;
+      printf(
+        "Flushing dirty state for 0x%04X / %d / %s\n",
+        bulbId.deviceId,
+        bulbId.groupId,
+        MiLightRemoteConfig::fromType(bulbId.deviceType)->name.c_str()
+      );
 #endif
 
+      anythingFlushed = true;
+    }
     curr = curr->next;
-    anythingFlushed = true;
   }
 
-  while (evictedIds.size() > 0 && !anythingFlushed) {
+  while (evictedIds.size() > 0) {
     persistence.clear(evictedIds.shift());
     anythingFlushed = true;
   }

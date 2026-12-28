@@ -18,6 +18,13 @@ void BulbStateUpdater::disable() {
 }
 
 void BulbStateUpdater::enqueueUpdate(BulbId bulbId, GroupState& groupState) {
+  // State is read from the store on flush, so one queued entry per bulb is enough
+  for (uint8_t i = 0; i < staleGroups.size(); i++) {
+    if (staleGroups[i] == bulbId) {
+      return;
+    }
+  }
+
   staleGroups.push(bulbId);
   //Remember time, when queue was added for debounce delay
   lastQueue = millis();
@@ -25,14 +32,25 @@ void BulbStateUpdater::enqueueUpdate(BulbId bulbId, GroupState& groupState) {
 }
 
 void BulbStateUpdater::loop() {
-  while (canFlush() && staleGroups.size() > 0) {
+  if (!canFlush()) {
+    return;
+  }
+
+  // Flush the whole batch at once so fanned-out groups publish together
+  bool flushedAny = false;
+  while (staleGroups.size() > 0) {
     BulbId bulbId = staleGroups.shift();
     GroupState* groupState = stateStore.get(bulbId);
 
-    if (groupState->isMqttDirty()) {
+    if (groupState != NULL && groupState->isMqttDirty()) {
       flushGroup(bulbId, *groupState);
       groupState->clearMqttDirty();
+      flushedAny = true;
     }
+  }
+
+  if (flushedAny) {
+    lastFlush = millis();
   }
 }
 
@@ -55,8 +73,6 @@ inline void BulbStateUpdater::flushGroup(BulbId bulbId, GroupState& state) {
     bulbId.groupId,
     buffer
   );
-
-  lastFlush = millis();
 }
 
 inline bool BulbStateUpdater::canFlush() const {

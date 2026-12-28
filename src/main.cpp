@@ -150,6 +150,41 @@ void onPacketSentHandler(uint8_t* packet, const MiLightRemoteConfig& config) {
     // Sends the entire state
     if (groupState != NULL) {
       bulbStateUpdater->enqueueUpdate(bulbId, *groupState);
+
+      // Group 0 state is fanned out to every group in stateStore; publish those too
+      if (bulbId.groupId == 0) {
+        for (size_t i = 1; i <= remoteConfig.numGroups; i++) {
+          BulbId subGroupId(bulbId.deviceId, i, bulbId.deviceType);
+          GroupState* subGroupState = stateStore->get(subGroupId);
+          if (subGroupState != NULL) {
+            bulbStateUpdater->enqueueUpdate(subGroupId, *subGroupState);
+          }
+        }
+      } else if (remoteConfig.numGroups > 0) {
+        // Sync "all" state with configured member groups (aliases), or all groups if none configured
+        std::vector<uint8_t> memberGroups;
+        for (const auto& alias : settings.groupIdAliases) {
+          const BulbId& aliasId = alias.second.bulbId;
+          if (aliasId.deviceId == bulbId.deviceId
+              && aliasId.deviceType == bulbId.deviceType
+              && aliasId.groupId != 0) {
+            memberGroups.push_back(aliasId.groupId);
+          }
+        }
+        if (memberGroups.empty()) {
+          for (size_t i = 1; i <= remoteConfig.numGroups; i++) {
+            memberGroups.push_back(i);
+          }
+        }
+
+        if (stateStore->syncGroup0(bulbId, memberGroups)) {
+          BulbId allGroupId(bulbId.deviceId, 0, bulbId.deviceType);
+          GroupState* allGroupState = stateStore->get(allGroupId);
+          if (allGroupState != NULL) {
+            bulbStateUpdater->enqueueUpdate(allGroupId, *allGroupState);
+          }
+        }
+      }
     }
   }
 

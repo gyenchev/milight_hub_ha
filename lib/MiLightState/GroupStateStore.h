@@ -1,6 +1,7 @@
 #include <GroupState.h>
 #include <GroupStateCache.h>
 #include <GroupStatePersistence.h>
+#include <vector>
 
 #ifndef _GROUP_STATE_STORE_H
 #define _GROUP_STATE_STORE_H
@@ -27,6 +28,10 @@ public:
   GroupState* set(const uint16_t deviceId, const uint8_t groupId, const MiLightRemoteType deviceType, const GroupState& state);
 
   void clear(const BulbId& id);
+
+  // Sync group 0 ("all") with the given member groups: OFF when all are OFF, ON when any is ON.
+  // Returns true if group 0 state changed.
+  bool syncGroup0(const BulbId& memberId, const std::vector<uint8_t>& memberGroups);
 
   /*
    * Flushes all states to persistent storage.  Returns true iff anything was
