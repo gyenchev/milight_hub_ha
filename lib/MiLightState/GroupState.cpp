@@ -198,6 +198,8 @@ bool GroupState::clearField(GroupStateField field) {
     case GroupStateField::BULB_MODE:
       clearedAny = isSetBulbMode();
       state.fields._isSetBulbMode = 0;
+      // Reset to white so brightness getters/setters agree when mode is unknown
+      state.fields._bulbMode = BULB_MODE_WHITE;
 
       // Clear brightness as well
       clearedAny = clearBrightness() || clearedAny;
@@ -838,7 +840,11 @@ void GroupState::applyHexColor(JsonObject state) const {
 
 // gather partial state for a single field; see GroupState::applyState to gather many fields
 void GroupState::applyField(JsonObject partialState, const BulbId& bulbId, GroupStateField field) const {
-  if (isSetField(field)) {
+  // HA needs color_mode in every ON state; RGB bulbs can always report one via computed_color
+  const bool alwaysReportColorMode = field == GroupStateField::COLOR_MODE
+    && MiLightRemoteTypeHelpers::supportsRgb(bulbId.deviceType);
+
+  if (isSetField(field) || alwaysReportColorMode) {
     switch (field) {
       case GroupStateField::STATE:
       case GroupStateField::STATUS:
@@ -864,17 +870,20 @@ void GroupState::applyField(JsonObject partialState, const BulbId& bulbId, Group
       //   4. "onoff" if in night mode
       case GroupStateField::COLOR_MODE:
         if (
-          MiLightRemoteTypeHelpers::supportsRgb(bulbId.deviceType) 
-          && getBulbMode() == BULB_MODE_COLOR
+          MiLightRemoteTypeHelpers::supportsRgb(bulbId.deviceType)
+          && isSetBulbMode() && getBulbMode() == BULB_MODE_COLOR
         ) {
           partialState[GroupStateFieldNames::COLOR_MODE] = F("rgb");
         } else if (
-          MiLightRemoteTypeHelpers::supportsColorTemp(bulbId.deviceType) 
-          && getBulbMode() == BULB_MODE_WHITE
+          MiLightRemoteTypeHelpers::supportsColorTemp(bulbId.deviceType)
+          && isSetBulbMode() && getBulbMode() == BULB_MODE_WHITE
         ) {
           partialState[GroupStateFieldNames::COLOR_MODE] = F("color_temp");
         } else if (getBulbMode() == BULB_MODE_NIGHT) {
           partialState[GroupStateFieldNames::COLOR_MODE] = F("onoff");
+        } else if (MiLightRemoteTypeHelpers::supportsRgb(bulbId.deviceType)) {
+          // Unknown mode (e.g. group 0 after groups diverged) or white-only RGBW: computed_color is white
+          partialState[GroupStateFieldNames::COLOR_MODE] = F("rgb");
         } else {
           partialState[GroupStateFieldNames::COLOR_MODE] = F("brightness");
         }

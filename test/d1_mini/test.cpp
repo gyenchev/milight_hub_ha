@@ -344,6 +344,50 @@ void test_group_0() {
   TEST_ASSERT_TRUE_MESSAGE(storedState.isEqualIgnoreDirty(rgbState), "Should persist group 0 for device type with no groups");
 }
 
+void test_group_0_color_mode_after_mode_clear() {
+  BulbId group0Id(1, 0, REMOTE_TYPE_FUT089);
+  BulbId id1(1, 1, REMOTE_TYPE_FUT089);
+  GroupStateStore store(10, 0);
+
+  // Group 0 starts in color mode with color brightness 50
+  GroupState group0Color;
+  group0Color.setState(ON);
+  group0Color.setBulbMode(BULB_MODE_COLOR);
+  group0Color.setHue(120);
+  group0Color.setBrightness(50);
+  store.set(group0Id, group0Color);
+
+  // A single group switching to white mode clears group 0's mode
+  GroupState whiteState;
+  whiteState.setBulbMode(BULB_MODE_WHITE);
+  whiteState.setMireds(200);
+  store.set(id1, whiteState);
+
+  // Group 0 then receives a brightness command (applied in assumed-white mode)
+  GroupState group0Brightness;
+  group0Brightness.setBrightness(75);
+  store.set(group0Id, group0Brightness);
+
+  GroupState* stored = store.get(group0Id);
+  TEST_ASSERT_FALSE_MESSAGE(stored->isSetBulbMode(), "Group 0 bulb mode should be cleared");
+  TEST_ASSERT_EQUAL_UINT8_MESSAGE(75, stored->getBrightness(), "Brightness should read the white-mode value");
+
+  std::vector<GroupStateField> fields({
+    GroupStateField::STATE,
+    GroupStateField::BRIGHTNESS,
+    GroupStateField::COMPUTED_COLOR,
+    GroupStateField::COLOR_MODE
+  });
+  StaticJsonDocument<512> doc;
+  JsonObject json = doc.to<JsonObject>();
+  stored->applyState(json, group0Id, fields);
+
+  TEST_ASSERT_TRUE_MESSAGE(json.containsKey("color_mode"), "Group 0 state must contain color_mode");
+  TEST_ASSERT_EQUAL_STRING("rgb", json["color_mode"].as<const char*>());
+  TEST_ASSERT_TRUE_MESSAGE(json.containsKey("color"), "rgb color_mode must be accompanied by color");
+  TEST_ASSERT_EQUAL_UINT8_MESSAGE(191, json["brightness"].as<uint8_t>(), "75 should rescale to 191");
+}
+
 // setup connects serial, runs test cases (upcoming)
 void setup() {
   delay(2000);
@@ -358,6 +402,7 @@ void setup() {
   RUN_TEST(test_persistence);
   RUN_TEST(test_store);
   RUN_TEST(test_group_0);
+  RUN_TEST(test_group_0_color_mode_after_mode_clear);
 
   RUN_TEST(test_fut091_packet_formatter);
   RUN_TEST(test_fut092_packet_formatter);
