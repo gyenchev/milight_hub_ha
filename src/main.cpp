@@ -550,9 +550,27 @@ void setup() {
 
 size_t i = 0;
 
+static const unsigned long CONNECTIVITY_WATCHDOG_TIMEOUT_MS = 5UL * 60UL * 1000UL;
+
 void loop() {
   // update LED with status
   ledStatus->handle();
+
+  static unsigned long lastHealthyMs = 0;
+  const unsigned long now = millis();
+  const bool wifiConnected = WiFi.isConnected();
+  const bool mqttConnected = !mqttClient || mqttClient->isConnected();
+
+  if (wifiConnected && mqttConnected) {
+    lastHealthyMs = now;
+  } else if (now - lastHealthyMs >= CONNECTIVITY_WATCHDOG_TIMEOUT_MS) {
+    Serial.printf_P(
+      PSTR("Watchdog: %s disconnected for %lu ms. Restarting...\n"),
+      wifiConnected ? "MQTT" : "WiFi",
+      now - lastHealthyMs
+    );
+    ESP.restart();
+  }
 
   if (shouldRestart()) {
     Serial.println(F("Auto-restart triggered. Restarting..."));
